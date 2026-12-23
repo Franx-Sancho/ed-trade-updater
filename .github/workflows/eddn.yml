@@ -1,0 +1,21 @@
+name: Hourly EDDN Trade Update
+
+on:
+  schedule:
+    - cron: '0 * * * *'   # Runs at the top of every hour (UTC)
+  workflow_dispatch:       # Adds a manual "Run workflow" button for testing
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install pyzmq requests
+      - name: Fetch EDDN snapshot & upload to Cloudflare
+        env:
+          UPLOAD_SECRET: ${{ secrets.UPLOAD_SECRET }}
+        run: python eddn_batch.py
