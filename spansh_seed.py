@@ -13,7 +13,9 @@ def bucket_key(system_name: str) -> str:
     clean = re.sub(r"[^A-Z0-9]", "", (system_name or "0").upper())
     if clean.startswith("COL285SECTOR") and len(clean) >= 14:
         return clean[:14]
-    if clean.startswith(("HIP", "HD", "HR", "GLIESE", "SYNUEF", "HYADES", "WREGOE", "PLEIAD", "PEGASI")) and len(clean) >= 6:
+    if clean.startswith("SYNUEFE") and len(clean) >= 10:
+        return clean[:10]
+    if clean.startswith(("HIP", "HD", "HR", "GLIESE", "HYADES", "WREGOE", "PLEIAD", "PEGASI")) and len(clean) >= 6:
         return clean[:6]
     return clean[:3] if len(clean) >= 3 else (clean or "OTHER")
 
