@@ -11,6 +11,8 @@ UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
 
 def bucket_key(system_name: str) -> str:
     clean = re.sub(r"[^A-Z0-9]", "", (system_name or "0").upper())
+    if clean.startswith("COL285SECTOR") and len(clean) >= 14:
+        return clean[:14]
     return clean[:3] if len(clean) >= 3 else (clean or "OTHER")
 
 def main():
