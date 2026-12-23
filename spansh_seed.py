@@ -1,0 +1,111 @@
+import gzip
+import json
+import os
+import re
+from collections import defaultdict
+import requests
+
+SPANSH_URL = "https://downloads.spansh.co.uk/galaxy_1day.json.gz"
+WORKER_URL = "https://ed-trade-proxy.franx-sancho.workers.dev/"
+UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
+
+def bucket_key(system_name: str) -> str:
+    first = (system_name or "0").strip()[0].upper()
+    return first if re.match(r"[A-Z0-9]", first) else "OTHER"
+
+def main():
+    buckets = defaultdict(dict)
+    system_names = set()
+    station_count = 0
+
+    print(f"Streaming {SPANSH_URL} ...")
+    with requests.get(SPANSH_URL, stream=True, timeout=60) as r:
+        r.raise_for_status()
+        with gzip.GzipFile(fileobj=r.raw) as gz:
+            for raw_line in gz:
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line or line in ("[", "]"):
+                    continue
+                if line.endswith(","):
+                    line = line[:-1]
+
+                try:
+                    sys_obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+
+                sys_name = sys_obj.get("name")
+                stations = sys_obj.get("stations") or []
+                if not sys_name or not stations:
+                    continue
+
+                coords = sys_obj.get("coords") or {}
+                for st in stations:
+                    market = st.get("market") or {}
+                    commodities = market.get("commodities") or []
+                    if not commodities:
+                        continue
+
+                    clean_comms = []
+                    for c in commodities:
+                        buy = c.get("buyPrice") or 0
+                        sell = c.get("sellPrice") or 0
+                        if buy <= 0 and sell <= 0:
+                            continue
+                        clean_comms.append({
+                            "name": c.get("name"),
+                            "buyPrice": buy,
+                            "sellPrice": sell,
+                            "stock": c.get("stock") or 0,
+                            "demand": c.get("demand") or 0,
+                        })
+
+                    if not clean_comms:
+                        continue
+
+                    st_name = st.get("name")
+                    bkey = bucket_key(sys_name)
+                    buckets[bkey][f"{sys_name} | {st_name}"] = {
+                        "system": sys_name,
+                        "station": st_name,
+                        "coords": {
+                            "x": coords.get("x", 0),
+                            "y": coords.get("y", 0),
+                            "z": coords.get("z", 0),
+                        },
+                        "timestamp": market.get("updateTime") or st.get("updateTime") or "",
+                        "commodities": clean_comms,
+                    }
+                    system_names.add(sys_name)
+                    station_count += 1
+
+    print(f"Parsed {station_count} stations with markets across {len(system_names)} systems.")
+
+    headers = {
+        "Authorization": f"Bearer {UPLOAD_SECRET}",
+        "Content-Type": "application/json",
+    }
+
+    for bkey, data in sorted(buckets.items()):
+        payload = json.dumps({"markets": data}, separators=(",", ":"))
+        res = requests.post(
+            f"{WORKER_URL}?r2=chunks/{bkey}.json",
+            headers=headers,
+            data=payload.encode("utf-8"),
+            timeout=120,
+        )
+        print(f"Uploaded chunks/{bkey}.json ({len(payload)/1024:.1f} KB) -> HTTP {res.status_code}")
+        res.raise_for_status()
+
+    index_payload = json.dumps(sorted(system_names), separators=(",", ":"))
+    res = requests.post(
+        f"{WORKER_URL}?r2=systems_index.json",
+        headers=headers,
+        data=index_payload.encode("utf-8"),
+        timeout=60,
+    )
+    print(f"Uploaded systems_index.json ({len(index_payload)/1024:.1f} KB) -> HTTP {res.status_code}")
+    res.raise_for_status()
+
+if __name__ == "__main__":
+    main()
