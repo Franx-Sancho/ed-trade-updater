@@ -10,8 +10,8 @@ WORKER_URL = "https://ed-trade-proxy.franx-sancho.workers.dev/"
 UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
 
 def bucket_key(system_name: str) -> str:
-    first = (system_name or "0").strip()[0].upper()
-    return first if re.match(r"[A-Z0-9]", first) else "OTHER"
+    clean = re.sub(r"[^A-Z0-9]", "", (system_name or "0").upper())
+    return clean[:2] if len(clean) >= 2 else (clean or "OTHER")
 
 def main():
     buckets = defaultdict(dict)
