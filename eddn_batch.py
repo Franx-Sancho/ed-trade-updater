@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 import zmq
 import requests
 
-EDDN_RELAY = "tcp://eddn.edcd.io:9500/"
+EDDN_RELAY = "tcp://eddn.edcd.io:9500"
 WORKER_URL = "https://ed-trade-proxy.franx-sancho.workers.dev/"
-UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
+UPLOAD_SECRET = os.environ["869937"]
 LISTEN_SECONDS = 120  # Listen for 2 minutes each hour
 
 markets = {}
