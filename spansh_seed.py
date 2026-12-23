@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 import requests
 
-SPANSH_URL = "https://downloads.spansh.co.uk/galaxy_1day.json.gz"
+SPANSH_URL = "https://downloads.spansh.co.uk/galaxy_1month.json.gz"
 WORKER_URL = "https://ed-trade-proxy.franx-sancho.workers.dev/"
 UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
 
