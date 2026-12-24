@@ -69,11 +69,22 @@ def main():
                     if not clean_comms:
                         continue
 
+                    pads = st.get("landingPads") or {}
+                    if (pads.get("large") or 0) > 0:
+                        max_pad = "L"
+                    elif (pads.get("medium") or 0) > 0:
+                        max_pad = "M"
+                    elif (pads.get("small") or 0) > 0:
+                        max_pad = "S"
+                    else:
+                        max_pad = "?"
+
                     st_name = st.get("name")
                     bkey = bucket_key(sys_name)
                     buckets[bkey][f"{sys_name} | {st_name}"] = {
                         "system": sys_name,
                         "station": st_name,
+                        "maxPad": max_pad,
                         "coords": {
                             "x": coords.get("x", 0),
                             "y": coords.get("y", 0),
