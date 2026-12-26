@@ -9,6 +9,7 @@ import requests
 SPANSH_URL = "https://downloads.spansh.co.uk/galaxy_1month.json.gz"
 WORKER_URL = "https://ed-trade-proxy.franx-sancho.workers.dev/"
 UPLOAD_SECRET = os.environ["UPLOAD_SECRET"]
+CUBE_SIZE = 100
 
 def bucket_key(system_name: str) -> str:
     clean = re.sub(r"[^A-Z0-9]", "", (system_name or "0").upper())
@@ -19,6 +20,9 @@ def bucket_key(system_name: str) -> str:
     if clean.startswith(("HIP", "HD", "HR", "GLIESE", "HYADES", "WREGOE", "PLEIAD", "PEGASI")) and len(clean) >= 6:
         return clean[:6]
     return clean[:3] if len(clean) >= 3 else (clean or "OTHER")
+
+def cube_key(x: float, y: float, z: float, size: int = CUBE_SIZE) -> str:
+    return f"{int(x // size)}_{int(y // size)}_{int(z // size)}"
 
 def upload_with_retry(url: str, headers: dict, payload_bytes: bytes, label: str, timeout: int = 120):
     for attempt in range(1, 4):
@@ -41,6 +45,7 @@ def upload_with_retry(url: str, headers: dict, payload_bytes: bytes, label: str,
 
 def main():
     buckets = defaultdict(dict)
+    cubes = defaultdict(dict)
     system_names = set()
     station_count = 0
 
@@ -66,6 +71,10 @@ def main():
                     continue
 
                 coords = sys_obj.get("coords") or {}
+                cx = coords.get("x", 0)
+                cy = coords.get("y", 0)
+                cz = coords.get("z", 0)
+
                 for st in stations:
                     market = st.get("market") or {}
                     commodities = market.get("commodities") or []
@@ -100,19 +109,26 @@ def main():
                         max_pad = "?"
 
                     st_name = st.get("name")
-                    bkey = bucket_key(sys_name)
-                    buckets[bkey][f"{sys_name} | {st_name}"] = {
+                    station_key = f"{sys_name} | {st_name}"
+                    station_entry = {
                         "system": sys_name,
                         "station": st_name,
                         "maxPad": max_pad,
                         "coords": {
-                            "x": coords.get("x", 0),
-                            "y": coords.get("y", 0),
-                            "z": coords.get("z", 0),
+                            "x": cx,
+                            "y": cy,
+                            "z": cz,
                         },
                         "timestamp": market.get("updateTime") or st.get("updateTime") or "",
                         "commodities": clean_comms,
                     }
+
+                    bkey = bucket_key(sys_name)
+                    buckets[bkey][station_key] = station_entry
+
+                    ckey = cube_key(cx, cy, cz, size=CUBE_SIZE)
+                    cubes[ckey][station_key] = station_entry
+
                     system_names.add(sys_name)
                     station_count += 1
 
@@ -130,6 +146,17 @@ def main():
             headers,
             payload,
             f"chunks/{bkey}.json",
+            timeout=120,
+        )
+
+    print(f"Uploading {len(cubes)} coordinate cubes ({CUBE_SIZE} Ly grid)...")
+    for ckey, data in sorted(cubes.items()):
+        payload = json.dumps({"markets": data}, separators=(",", ":")).encode("utf-8")
+        upload_with_retry(
+            f"{WORKER_URL}?r2=cubes/{ckey}.json",
+            headers,
+            payload,
+            f"cubes/{ckey}.json",
             timeout=120,
         )
 
