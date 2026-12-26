@@ -2,6 +2,7 @@ import gzip
 import json
 import os
 import re
+import time
 from collections import defaultdict
 import requests
 
@@ -18,6 +19,25 @@ def bucket_key(system_name: str) -> str:
     if clean.startswith(("HIP", "HD", "HR", "GLIESE", "HYADES", "WREGOE", "PLEIAD", "PEGASI")) and len(clean) >= 6:
         return clean[:6]
     return clean[:3] if len(clean) >= 3 else (clean or "OTHER")
+
+def upload_with_retry(url: str, headers: dict, payload_bytes: bytes, label: str, timeout: int = 120):
+    for attempt in range(1, 4):
+        try:
+            res = requests.post(url, headers=headers, data=payload_bytes, timeout=timeout)
+            print(f"Uploaded {label} ({len(payload_bytes)/1024:.1f} KB) -> HTTP {res.status_code}")
+            if res.ok:
+                return
+            if attempt < 3:
+                print(f"Retrying {label} in 3s (attempt {attempt}/3)...")
+                time.sleep(3)
+            else:
+                print(f"Skipping {label} after 3 failed attempts: {res.text}")
+        except requests.RequestException as e:
+            if attempt < 3:
+                print(f"Error uploading {label} ({e}), retrying in 3s (attempt {attempt}/3)...")
+                time.sleep(3)
+            else:
+                print(f"Skipping {label} after 3 failed attempts: {e}")
 
 def main():
     buckets = defaultdict(dict)
@@ -104,25 +124,23 @@ def main():
     }
 
     for bkey, data in sorted(buckets.items()):
-        payload = json.dumps({"markets": data}, separators=(",", ":"))
-        res = requests.post(
+        payload = json.dumps({"markets": data}, separators=(",", ":")).encode("utf-8")
+        upload_with_retry(
             f"{WORKER_URL}?r2=chunks/{bkey}.json",
-            headers=headers,
-            data=payload.encode("utf-8"),
+            headers,
+            payload,
+            f"chunks/{bkey}.json",
             timeout=120,
         )
-        print(f"Uploaded chunks/{bkey}.json ({len(payload)/1024:.1f} KB) -> HTTP {res.status_code}")
-        res.raise_for_status()
 
-    index_payload = json.dumps(sorted(system_names), separators=(",", ":"))
-    res = requests.post(
+    index_payload = json.dumps(sorted(system_names), separators=(",", ":")).encode("utf-8")
+    upload_with_retry(
         f"{WORKER_URL}?r2=systems_index.json",
-        headers=headers,
-        data=index_payload.encode("utf-8"),
+        headers,
+        index_payload,
+        "systems_index.json",
         timeout=60,
     )
-    print(f"Uploaded systems_index.json ({len(index_payload)/1024:.1f} KB) -> HTTP {res.status_code}")
-    res.raise_for_status()
 
 if __name__ == "__main__":
     main()
