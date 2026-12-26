@@ -70,6 +70,21 @@ finally:
 
 print(f"Captured {new_updates} updates. Total stations cached: {len(markets)}")
 
+# Keep only stations updated in the last 24 hours to prevent KV from hitting size limits
+cutoff = time.time() - (24 * 60 * 60)
+pruned_markets = {}
+for k, v in markets.items():
+    ts = v.get("timestamp")
+    if ts:
+        try:
+            dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            if dt.timestamp() >= cutoff:
+                pruned_markets[k] = v
+        except Exception:
+            pass
+markets = pruned_markets
+print(f"Pruned to {len(markets)} stations updated within the last 24h.")
+
 payload = {
     "lastUpdated": datetime.now(timezone.utc).isoformat(),
     "stationCount": len(markets),
@@ -85,4 +100,6 @@ res = requests.post(
     timeout=20,
 )
 print(f"Uploaded to Cloudflare -> HTTP {res.status_code}")
+if not res.ok:
+    print(res.text)
 res.raise_for_status()
